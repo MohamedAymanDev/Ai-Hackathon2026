@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NG59 · مساعد موثّق بالدليل السريري</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="skiptrace" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">NG59</span>
+      <span class="brand-sub">مساعد موثّق بالدليل السريري</span>
+    </div>
+    <div class="topbar-controls">
+      <button class="mode-pill" id="modeIndicator" type="button" aria-haspopup="dialog" aria-controls="settingsPanel">
+        <span class="dot" id="modeDot"></span>
+        <span id="modeLabel">وضع العرض التجريبي</span>
+      </button>
+      <button class="icon-btn" id="settingsBtn" type="button" aria-label="الإعدادات">⚙</button>
+    </div>
+  </div>
+</header>
+
+<dialog id="settingsPanel">
+  <form method="dialog" class="settings-form">
+    <h2>إعدادات الاتصال</h2>
+    <p class="settings-note">
+      بشكل افتراضي يعمل التطبيق في <strong>وضع العرض التجريبي</strong>: استرجاع حقيقي على نص NG59
+      يتم داخل المتصفح (تراكب كلمات)، بدون أي نموذج لغوي. لتوليد إجابات حقيقية عبر Gemini من الـ
+      backend اللي بنيناه (FastAPI)، حط رابط الـ API هنا.
+    </p>
+    <label class="field">
+      <span>رابط الـ Backend (API base URL)</span>
+      <input type="text" id="apiBaseInput" placeholder="مثال: http://localhost:8000" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="settings-actions">
+      <button type="button" class="btn btn-ghost" id="clearApiBtn">رجوع لوضع العرض التجريبي</button>
+      <button type="submit" class="btn btn-primary" id="saveApiBtn">حفظ والاتصال</button>
+    </div>
+    <p class="settings-hint" id="settingsHint"></p>
+  </form>
+</dialog>
+
+<main>
+
+  <!-- HERO / ASK -->
+  <section class="hero" id="ask">
+    <div class="hero-eyebrow">مبني حصريًا على NICE Guideline NG59 — ألم أسفل الظهر وعرق النسا</div>
+    <h1>اسأل، ونتتبّع كل جملة في الإجابة لمصدرها في الدليل</h1>
+    <p class="hero-sub">
+      كل إجابة لازم تتبني على chunks مسترجعة فعليًا من الدليل. مفيش أي معلومة من برة النص،
+      ولو الدليل مايكفيش، النظام يرفض يجاوب بدل ما يخترع.
+    </p>
+
+    <form id="askForm" class="ask-form">
+      <label for="questionInput" class="sr-only">السؤال</label>
+      <textarea id="questionInput" rows="2" placeholder="مثال: هل ينصح بعمل أشعة تصويرية روتينية لألم أسفل الظهر؟" required></textarea>
+      <button type="submit" class="btn btn-primary btn-ask" id="askBtn">
+        <span>اسأل</span>
+      </button>
+    </form>
+
+    <div class="example-chips" id="exampleChips" aria-label="أسئلة مقترحة"></div>
+  </section>
+
+  <!-- RETRIEVAL PROGRESS -->
+  <section class="retrieval-strip" id="retrievalStrip" hidden>
+    <div class="retrieval-label">جارٍ الاسترجاع من NG59…</div>
+    <div class="retrieval-bars" id="retrievalBars"></div>
+  </section>
+
+  <!-- ANSWER -->
+  <section class="answer-section" id="answerSection" hidden aria-live="polite">
+    <div class="answer-card" id="answerCard">
+      <div class="answer-badges" id="answerBadges"></div>
+      <p class="answer-text" id="answerText"></p>
+
+      <div class="claims-block" id="claimsBlock">
+        <h3 class="block-title">الادعاءات <span class="block-title-sub">(claims)</span></h3>
+        <ul class="claims-list" id="claimsList"></ul>
+      </div>
+
+      <div class="ledger-block" id="ledgerBlock">
+        <h3 class="block-title">سجل الاستشهادات <span class="block-title-sub">(citation ledger)</span></h3>
+        <p class="ledger-hint">دوس على أي بطاقة عشان تشوف نص الدليل الأصلي اللي اتبنت عليه</p>
+        <div class="citation-grid" id="citationGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SOURCE EXCERPT MODAL -->
+  <dialog id="sourceDialog">
+    <div class="source-dialog-inner">
+      <button class="dialog-close" id="sourceDialogClose" aria-label="إغلاق">✕</button>
+      <div class="source-chunkid" id="sourceChunkId"></div>
+      <h3 class="source-section" id="sourceSection"></h3>
+      <p class="source-text" id="sourceText"></p>
+      <div class="source-meta" id="sourceMeta"></div>
+    </div>
+  </dialog>
+
+  <!-- BENCHMARK -->
+  <section class="benchmark-section" id="benchmark">
+    <div class="section-heading">
+      <h2>لوحة التقييم</h2>
+      <p class="section-sub">تشغيل حقيقي لأسئلة <code>Day4_Starter_Benchmark.csv</code> ضد نفس منطق الاسترجاع والرفض</p>
+    </div>
+
+    <div class="benchmark-summary" id="benchmarkSummary"></div>
+
+    <div class="table-wrap">
+      <table class="benchmark-table" id="benchmarkTable">
+        <thead>
+          <tr>
+            <th>السؤال</th>
+            <th>الفئة</th>
+            <th>المصدر المتوقع</th>
+            <th>النتيجة</th>
+          </tr>
+        </thead>
+        <tbody id="benchmarkTbody"></tbody>
+      </table>
+    </div>
+    <button class="btn btn-secondary" id="runBenchmarkBtn" type="button">تشغيل التقييم</button>
+  </section>
+
+  <!-- PIPELINE -->
+  <section class="pipeline-section" id="pipeline">
+    <div class="section-heading">
+      <h2>خط الأنابيب</h2>
+      <p class="section-sub">من الملف الأول للـ backend — أربع مراحل بناء متتالية</p>
+    </div>
+    <ol class="pipeline-list">
+      <li class="pipeline-step">
+        <span class="pipeline-day">Day 1</span>
+        <div class="pipeline-body">
+          <h3>الاستخراج والفهرسة</h3>
+          <p>تحميل PDF عبر pdfplumber، تنظيف النص، تقطيع (chunking) بحجم 300 حرف وتداخل 60، بناء embeddings بموديل BAAI/bge-large-en-v1.5، وتخزينها في Chroma للاسترجاع بالـ cosine similarity.</p>
+        </div>
+      </li>
+      <li class="pipeline-step">
+        <span class="pipeline-day">Day 2</span>
+        <div class="pipeline-body">
+          <h3>تقييم الاسترجاع</h3>
+          <p>قياس Precision@3 وPrecision@5 على أسئلة تجريبية، ومقارنة إعدادين للتقطيع (600/120 مقابل 300/60) — الإعداد الأصغر فاز.</p>
+        </div>
+      </li>
+      <li class="pipeline-step">
+        <span class="pipeline-day">Day 3</span>
+        <div class="pipeline-body">
+          <h3>Schema صارم للإجابة</h3>
+          <p>كل claim لازم يتربط بـ chunk_id حقيقي عبر 5Pillars.json، وأي إجابة ناقصة الأدلة الكافية بترفض بدل ما تتولّد.</p>
+        </div>
+      </li>
+      <li class="pipeline-step">
+        <span class="pipeline-day">Day 4</span>
+        <div class="pipeline-body">
+          <h3>المعايرة والفحص النهائي</h3>
+          <p>معايرة عتبة الثقة (answerable مقابل unanswerable)، فحص claims غير المدعومة بهيوريستيك تراكب الكلمات، وتشغيل الـ benchmark كامل.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- SCHEMA -->
+  <section class="schema-section" id="schema">
+    <div class="section-heading">
+      <h2>مخطط الإجابة — 5Pillars.json</h2>
+      <p class="section-sub">أي إجابة (غير الرفض) لازم تلتزم بالبنية دي قبل ما تتعرض</p>
+    </div>
+    <div class="schema-grid">
+      <div class="schema-field">
+        <span class="schema-key">answer</span>
+        <span class="schema-type">string</span>
+        <p>الإجابة النهائية للسؤال.</p>
+      </div>
+      <div class="schema-field">
+        <span class="schema-key">claims[]</span>
+        <span class="schema-type">text · supported_by[]</span>
+        <p>كل ادعاء لازم يتربط بمعرّف chunk حقيقي بصيغة <code>doc-ng59-ch-####</code>.</p>
+      </div>
+      <div class="schema-field">
+        <span class="schema-key">citations[]</span>
+        <span class="schema-type">chunk_id · document · section · page</span>
+        <p>مصدر كل جزء من الدليل تم الاعتماد عليه.</p>
+      </div>
+      <div class="schema-field">
+        <span class="schema-key">grounded</span>
+        <span class="schema-type">boolean</span>
+        <p>هل الإجابة مدعومة بالكامل بالدليل المسترجع؟</p>
+      </div>
+      <div class="schema-field">
+        <span class="schema-key">confidence</span>
+        <span class="schema-type">high · medium · low</span>
+        <p>مبني على قرب أفضل تطابق استرجاع من السؤال.</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <p>مصدر البيانات: NICE Guideline NG59 — Low back pain and sciatica in over 16s (Published 30 Nov 2016, last updated 29 Jul 2026). هذا التطبيق أداة عرض تقنية وليس بديلًا عن الاستشارة الطبية.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
