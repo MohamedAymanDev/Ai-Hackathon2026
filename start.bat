@@ -1,7 +1,15 @@
 @echo off
 
-start "Backend" cmd /k "cd /d D:\00jupters-notebook\00Computer-Vision\Enviroment\Project-Hacktaon\Ai-Hackathon2026\Backend && call ..\.venv\Scripts\activate && uvicorn app.main:app --reload"
+echo Starting Backend...
+start "Backend" cmd /k "cd /d %~dp0Backend && python -m uvicorn app.main:app --reload"
 
-start "Frontend" cmd /k "cd /d D:\00jupters-notebook\00Computer-Vision\Enviroment\Project-Hacktaon\Ai-Hackathon2026\Frontend && npm run dev"
+echo Starting Frontend...
+start "Frontend" cmd /k "cd /d %~dp0Frontend && npm run dev"
 
-exit
+timeout /t 5 /nobreak >nul
+
+start http://localhost:3000
+
+echo.
+echo Backend: http://127.0.0.1:8000
+echo Frontend: http://localhost:3000
