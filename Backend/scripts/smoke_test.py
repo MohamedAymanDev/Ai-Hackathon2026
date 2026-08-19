@@ -1,18 +1,19 @@
 """
-Smoke test — يتأكد إن كل طبقة في الباك إند شغالة ومترابطة مع اللي بعدها،
-بالترتيب اللي البيانات فعليًا بتتحرك بيه:
+Smoke test — verifies every layer of the backend works AND is wired
+correctly to the next one, in the real order data flows through:
 
   config -> ingestion -> embeddings -> vectorstore -> retriever
   -> refusal -> generator (Gemini) -> schema_validator -> claim_check
   -> pipeline -> api layer
 
-شغّله بعد ما تعمل build_index.py مرة واحدة على الأقل:
+Run this after you've built the index at least once:
 
     cd backend
+    python scripts/build_index.py
     python scripts/smoke_test.py
 
-كل خطوة بتطبع PASS/FAIL لوحدها، عشان لو فيه مشكلة تعرف بالظبط
-هي فين — مش هتحتاج تدور في كل الملفات.
+Each step prints PASS/FAIL on its own line, so if something breaks you
+know exactly which layer to look at instead of guessing.
 """
 import sys
 import traceback
@@ -20,8 +21,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-PASS = "✅"
-FAIL = "❌"
+PASS = "[PASS]"
+FAIL = "[FAIL]"
 
 
 def step(name):
@@ -40,24 +41,24 @@ def step(name):
     return decorator
 
 
-@step("1. config.py بيقرا .env")
+@step("1. config.py loads .env")
 def check_config():
     from app.config import get_settings
     settings = get_settings()
-    assert settings.gemini_api_key, "GEMINI_API_KEY فاضي — راجع .env"
+    assert settings.gemini_api_key, "GEMINI_API_KEY is empty — check your .env file"
     print(f"   chunk_size={settings.chunk_size}, chunk_overlap={settings.chunk_overlap}, "
           f"threshold={settings.confidence_threshold}")
     return settings
 
 
-@step("2. ingestion: تحميل وتنظيف PDF")
+@step("2. ingestion: load + clean PDF")
 def check_ingestion(settings):
     from app.ingestion.loader import load_and_clean_pdf
     pdf_path = settings.resolve(settings.pdf_path)
-    assert pdf_path.exists(), f"الملف مش موجود: {pdf_path}"
+    assert pdf_path.exists(), f"File not found: {pdf_path}"
     docs = load_and_clean_pdf(pdf_path)
-    assert len(docs) > 0, "الـ PDF اتحمل لكن رجع صفحات = 0"
-    print(f"   {len(docs)} صفحة")
+    assert len(docs) > 0, "PDF loaded but returned 0 pages"
+    print(f"   {len(docs)} pages")
     return docs
 
 
@@ -69,11 +70,11 @@ def check_chunking(docs, settings):
     sample = chunks[0]
     assert sample.metadata.get("chunk_id", "").startswith("doc-ng59-ch-")
     assert "page" in sample.metadata and "section" in sample.metadata
-    print(f"   {len(chunks)} chunk, مثال: {sample.metadata['chunk_id']}")
+    print(f"   {len(chunks)} chunks, example: {sample.metadata['chunk_id']}")
     return chunks
 
 
-@step("4. embeddings model (BAAI/bge-large-en-v1.5) بيشتغل")
+@step("4. embeddings model (BAAI/bge-large-en-v1.5) works")
 def check_embeddings():
     from app.embeddings.model import get_embedding_model
     model = get_embedding_model()
@@ -83,29 +84,29 @@ def check_embeddings():
     return model
 
 
-@step("5. Chroma index موجود ومقروء")
+@step("5. Chroma index exists and is readable")
 def check_vectorstore(settings, embedding_model):
     from app.vectorstore.chroma_store import index_exists, load_vector_store
     persist_dir = settings.resolve(settings.chroma_persist_dir)
     assert index_exists(persist_dir), (
-        f"مفيش index في {persist_dir} — شغّل scripts/build_index.py الأول"
+        f"No index found at {persist_dir} — run scripts/build_index.py first"
     )
     vector_db = load_vector_store(embedding_model, persist_dir)
     return vector_db
 
 
-@step("6. retriever بيرجع chunks حقيقية من الـ index")
+@step("6. retriever returns real chunks from the index")
 def check_retriever(vector_db):
     from app.rag.retriever import retrieve, top_score
     results = retrieve(vector_db, "What treatments are recommended for low back pain?", k=3)
-    assert len(results) > 0, "الاسترجاع رجع فاضي"
+    assert len(results) > 0, "Retrieval returned nothing"
     score = top_score(results)
     chunk_id = results[0][0].metadata.get("chunk_id")
     print(f"   top chunk_id={chunk_id}, score={score:.4f}")
     return results
 
 
-@step("7. refusal logic بتفرّق بين سؤال داخل الدليل وسؤال بره الدليل")
+@step("7. refusal logic distinguishes in-scope vs out-of-scope questions")
 def check_refusal(vector_db, settings):
     from app.rag.refusal import should_refuse
     in_scope, score_in, _ = should_refuse(
@@ -119,17 +120,17 @@ def check_refusal(vector_db, settings):
     print(f"   in-scope refuse={in_scope} (score={score_in:.3f}), "
           f"out-of-scope refuse={out_of_scope} (score={score_out:.3f})")
     if in_scope or not out_of_scope:
-        print("   ⚠️  الـ threshold ممكن محتاج إعادة معايرة — جرب scripts/calibrate_threshold.py")
+        print("   WARNING: threshold may need recalibration — try scripts/calibrate_threshold.py")
 
 
-@step("8. schema_validator بيرفض الـ refusal answer (متوقع) ويقبل answer صحيح")
+@step("8. schema_validator rejects refusal answers (expected) and accepts valid answers")
 def check_schema_validator():
     from app.rag.refusal import build_refusal_answer
     from app.rag.schema_validator import validate_answer
 
     refusal = build_refusal_answer()
     valid_refusal, _ = validate_answer(refusal)
-    assert valid_refusal is False, "الـ refusal المفروض يفشل ضد 5Pillars.json (minItems=1)"
+    assert valid_refusal is False, "Refusal answer should fail against 5Pillars.json (minItems=1)"
 
     good = {
         "answer": "Exercise programmes may be considered.",
@@ -141,11 +142,11 @@ def check_schema_validator():
         "confidence": "high",
     }
     valid_good, err = validate_answer(good)
-    assert valid_good is True, f"مفروض ده يعدي الـ validation، طلع: {err}"
-    print("   refusal رفضها (متوقع) + answer صحيح عدّاه (متوقع)")
+    assert valid_good is True, f"Expected this to pass validation, got: {err}"
+    print("   refusal rejected (expected) + valid answer accepted (expected)")
 
 
-@step("9. claim_check heuristic شغال")
+@step("9. claim_check heuristic runs")
 def check_claim_check():
     from app.rag.claim_check import check_unsupported_claims
     evidence = ("Consider a group exercise programme, biomechanical, aerobic, "
@@ -157,15 +158,15 @@ def check_claim_check():
     print(f"   flagged claims: {len(flagged)}")
 
 
-@step("10. Gemini API فعليًا بيرد (بيستخدم المفتاح من .env)")
+@step("10. Gemini API actually responds (uses key from .env)")
 def check_generator():
     from app.rag.generator import generate_answer
     prompt = 'Return ONLY this exact JSON, nothing else: {"ping": "pong"}'
     result = generate_answer(prompt)
-    print(f"   رد Gemini: {result}")
+    print(f"   Gemini response: {result}")
 
 
-@step("11. pipeline كامل: retrieve -> generate/refuse -> validate -> claim check")
+@step("11. full pipeline: retrieve -> generate/refuse -> validate -> claim check")
 def check_pipeline(vector_db):
     from app.rag.pipeline import answer_question
     result = answer_question(vector_db, "What treatments are recommended for low back pain?")
@@ -174,18 +175,18 @@ def check_pipeline(vector_db):
     assert result.answer is not None
 
 
-@step("12. FastAPI app بتتحمل وفيها كل الـ routes")
+@step("12. FastAPI app loads with all routes registered")
 def check_api_wiring():
     from app.main import app
     paths = {route.path for route in app.routes}
     for expected in ["/health", "/ingest", "/ask", "/eval", "/eval/calibrate"]:
-        assert expected in paths, f"مفيش route اسمه {expected}"
-    print(f"   {len(paths)} route متسجلين")
+        assert expected in paths, f"Missing route: {expected}"
+    print(f"   {len(paths)} routes registered")
 
 
 def main():
     print("=" * 70)
-    print("Smoke test — فحص السلسلة كلها من config لحد الـ API")
+    print("Smoke test — checking the full chain from config to the API")
     print("=" * 70)
 
     settings = check_config()
@@ -202,7 +203,7 @@ def main():
     check_api_wiring()
 
     print("=" * 70)
-    print(f"{PASS} كل الطبقات شغالة ومترابطة صح.")
+    print(f"{PASS} All layers are working and correctly wired together.")
     print("=" * 70)
 
 
