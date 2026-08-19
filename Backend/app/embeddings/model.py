@@ -4,8 +4,7 @@ and shared across the app via `get_embedding_model()`.
 """
 from functools import lru_cache
 
-from langchain_community.embeddings import HuggingFaceEmbeddings
-
+from langchain_huggingface import HuggingFaceEmbeddings
 from app.config import get_settings
 
 
