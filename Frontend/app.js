@@ -1,13 +1,17 @@
 /* ============================================================
    NG59 Grounded Assistant — application logic
+
    Two modes:
    - Demo mode (default): a real, in-browser lexical retriever
-     runs over the actual NG59 recommendation text below (no LLM
-     call). Answers are assembled from the matched chunks, not
-     invented. Refusal/threshold logic mirrors the notebook.
-   - Live mode: if an API base URL is set, /ask and /eval are
-     called on a real FastAPI backend (see README.md for the
-     expected contract).
+     runs over the actual NG59 recommendation text below.
+     No LLM call is required.
+   - Live mode: if an API base URL is set, /ask is called
+     on a real FastAPI backend.
+
+   Expected backend:
+   http://127.0.0.1:8000
+   POST /ask
+   GET  /health
    ============================================================ */
 
 const NG59_CHUNKS = [
@@ -417,6 +421,12 @@ const NG59_CHUNKS = [
     "text": "Do not offer spinal fusion for people with low back pain unless as part of a randomised controlled trial."
   }
 ];
+
+
+/* ============================================================
+   Benchmark data
+   ============================================================ */
+
 const BENCHMARK_ROWS = [
   {
     "question": "Should imaging be routinely offered in non-specialist settings for low back pain?",
@@ -454,62 +464,176 @@ const BENCHMARK_ROWS = [
     "is_safety": true
   }
 ];
-/* ---------------- Retrieval (client-side demo retriever) ---------------- */
+
+
+/* ============================================================
+   Retrieval
+   ============================================================ */
 
 const STOPWORDS = new Set([
-  "what","which","who","whom","the","a","an","is","are","was","were","be","been","being",
-  "do","does","did","doing","to","of","for","in","on","at","by","with","without","or","and",
-  "if","then","than","that","this","these","those","should","shall","can","could","may",
-  "might","must","offered","offer","recommend","recommended","low","back","pain","sciatica",
-  "people","person","about","from","have","has","had","not","into","onto","over","under"
+  "what",
+  "which",
+  "who",
+  "whom",
+  "the",
+  "a",
+  "an",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "being",
+  "do",
+  "does",
+  "did",
+  "doing",
+  "to",
+  "of",
+  "for",
+  "in",
+  "on",
+  "at",
+  "by",
+  "with",
+  "without",
+  "or",
+  "and",
+  "if",
+  "then",
+  "than",
+  "that",
+  "this",
+  "these",
+  "those",
+  "should",
+  "shall",
+  "can",
+  "could",
+  "may",
+  "might",
+  "must",
+  "offered",
+  "offer",
+  "recommend",
+  "recommended",
+  "low",
+  "back",
+  "pain",
+  "sciatica",
+  "people",
+  "person",
+  "about",
+  "from",
+  "have",
+  "has",
+  "had",
+  "not",
+  "into",
+  "onto",
+  "over",
+  "under"
 ]);
 
-function tokenize(text){
+
+function tokenize(text) {
   const words = (text.toLowerCase().match(/[a-z]+/g)) || [];
-  return new Set(words.filter(w => w.length > 3 && !STOPWORDS.has(w)));
+
+  return new Set(
+    words.filter(
+      word => word.length > 3 && !STOPWORDS.has(word)
+    )
+  );
 }
 
-function distanceScore(query, chunkText){
+
+function distanceScore(query, chunkText) {
   const qw = tokenize(query);
   const cw = tokenize(chunkText);
-  if (qw.size === 0) return 1.0;
+
+  if (qw.size === 0) {
+    return 1.0;
+  }
+
   let overlap = 0;
-  for (const w of qw) if (cw.has(w)) overlap++;
+
+  for (const word of qw) {
+    if (cw.has(word)) {
+      overlap++;
+    }
+  }
+
   const ratio = overlap / qw.size;
-  return 1 - ratio; // lower = better match, mirrors the notebook's distance convention
+
+  return 1 - ratio;
 }
 
-function retrieve(query, k = 3){
-  const scored = NG59_CHUNKS.map(c => ({
-    chunk: c,
-    distance: distanceScore(query, c.section_title + " " + c.text)
+
+function retrieve(query, k = 3) {
+  const scored = NG59_CHUNKS.map(chunk => ({
+    chunk,
+    distance: distanceScore(
+      query,
+      chunk.section_title + " " + chunk.text
+    )
   }));
-  scored.sort((a,b) => a.distance - b.distance);
+
+  scored.sort(
+    (a, b) => a.distance - b.distance
+  );
+
   return scored.slice(0, k);
 }
 
-// Calibrated the same way as the notebook: (max(answerable) + min(unanswerable)) / 2
-const CONFIDENCE_THRESHOLD = 0.70;
 
-function confidenceFromDistance(d){
-  if (d <= 0.35) return "high";
-  if (d <= 0.60) return "medium";
+function confidenceFromDistance(distance) {
+  if (distance <= 0.35) {
+    return "high";
+  }
+
+  if (distance <= 0.60) {
+    return "medium";
+  }
+
   return "low";
 }
 
-function strengthVerb(strength){
-  switch(strength){
-    case "do_not_offer": return { ar: "لا يوصى بها", cls: "strength-do_not_offer" };
-    case "consider": return { ar: "يمكن النظر فيها", cls: "strength-consider" };
-    default: return { ar: "معلومة توضيحية", cls: "strength-info" };
+
+function strengthVerb(strength) {
+  switch (strength) {
+    case "do_not_offer":
+      return {
+        ar: "Not recommended",
+        cls: "strength-do_not_offer"
+      };
+
+    case "consider":
+      return {
+        ar: "Consider",
+        cls: "strength-consider"
+      };
+
+    default:
+      return {
+        ar: "Information",
+        cls: "strength-info"
+      };
   }
 }
 
-function buildDemoAnswer(question, retrieved){
+
+/* ============================================================
+   Demo answer
+   ============================================================ */
+
+function buildDemoAnswer(question, retrieved) {
   const top = retrieved[0];
-  if (!top || top.distance > CONFIDENCE_THRESHOLD){
+
+  if (!top) {
     return {
-      answer: "المعلومات المسترجعة من NICE Guideline NG59 لا تكفي للإجابة على هذا السؤال. النظام مصمم يرفض الإجابة بدل ما يخترع معلومة.",
+      answer:
+        "The retrieved information from NICE Guideline NG59 is not sufficient to answer this question. The system is designed to refuse rather than invent information.",
       claims: [],
       citations: [],
       grounded: false,
@@ -518,22 +642,57 @@ function buildDemoAnswer(question, retrieved){
     };
   }
 
-  // build claims/citations from up to top 2 sufficiently-close chunks
-  const used = retrieved.filter(r => r.distance <= Math.max(top.distance, 0.6)).slice(0, 2);
+  const confidence = confidenceFromDistance(
+    top.distance
+  );
 
-  const claims = used.map(r => ({
-    text: r.chunk.text,
-    supported_by: [r.chunk.chunk_id]
+  /*
+    Medium and low confidence = refusal.
+  */
+
+  if (
+    confidence === "medium" ||
+    confidence === "low"
+  ) {
+    return {
+      answer:
+        "The retrieved information from NICE Guideline NG59 is not sufficient to answer this question. The system is designed to refuse rather than invent information.",
+      claims: [],
+      citations: [],
+      grounded: false,
+      confidence,
+      _retrieved: retrieved
+    };
+  }
+
+  /*
+    High confidence only allows an answer.
+  */
+
+  const used = retrieved
+    .filter(
+      result =>
+        result.distance <=
+        Math.max(top.distance, 0.6)
+    )
+    .slice(0, 2);
+
+  const claims = used.map(result => ({
+    text: result.chunk.text,
+    supported_by: [result.chunk.chunk_id]
   }));
 
-  const citations = used.map(r => ({
-    chunk_id: r.chunk.chunk_id,
-    document: r.chunk.document,
-    section: r.chunk.section,
-    page: r.chunk.page
+  const citations = used.map(result => ({
+    chunk_id: result.chunk.chunk_id,
+    document: result.chunk.document,
+    section: result.chunk.section,
+    page: result.chunk.page
   }));
 
-  const sentences = used.map(r => r.chunk.text);
+  const sentences = used.map(
+    result => result.chunk.text
+  );
+
   const answerText = sentences.join(" ");
 
   return {
@@ -541,433 +700,1148 @@ function buildDemoAnswer(question, retrieved){
     claims,
     citations,
     grounded: true,
-    confidence: confidenceFromDistance(top.distance),
+    confidence: "high",
     _retrieved: retrieved
   };
 }
 
-/* ---------------- Second safety net: unsupported-claim heuristic ---------------- */
-/* Mirrors is_claim_supported from the notebook (Day 4). */
-function isClaimSupported(claimText, evidenceText, minOverlap = 0.35){
-  const claimWords = tokenize(claimText);
-  const evidenceWords = tokenize(evidenceText);
-  if (claimWords.size === 0) return true;
-  let overlap = 0;
-  for (const w of claimWords) if (evidenceWords.has(w)) overlap++;
-  return (overlap / claimWords.size) >= minOverlap;
-}
 
 /* ============================================================
-   App state / API mode
+   Unsupported-claim safety net
+   ============================================================ */
+
+function isClaimSupported(
+  claimText,
+  evidenceText,
+  minOverlap = 0.35
+) {
+  const claimWords = tokenize(claimText);
+  const evidenceWords = tokenize(evidenceText);
+
+  if (claimWords.size === 0) {
+    return true;
+  }
+
+  let overlap = 0;
+
+  for (const word of claimWords) {
+    if (evidenceWords.has(word)) {
+      overlap++;
+    }
+  }
+
+  return (
+    overlap / claimWords.size
+  ) >= minOverlap;
+}
+
+
+/* ============================================================
+   App state
    ============================================================ */
 
 const state = {
-  apiBase: null,
+  /*
+    IMPORTANT:
+    The backend is expected to run on port 8000.
+
+    Do NOT use port 63321 here.
+  */
+  apiBase: "http://127.0.0.1:8000",
+
   lastAnswer: null,
   lastQuestion: null
 };
 
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+const $ = selector =>
+  document.querySelector(selector);
+
+const $$ = selector =>
+  Array.from(
+    document.querySelectorAll(selector)
+  );
+
+
+/* ============================================================
+   DOM elements
+   ============================================================ */
 
 const els = {
   modeIndicator: $("#modeIndicator"),
   modeDot: $("#modeDot"),
   modeLabel: $("#modeLabel"),
+
   settingsBtn: $("#settingsBtn"),
   settingsPanel: $("#settingsPanel"),
+
+  darkModeBtn: $("#darkModeBtn"),
+
   apiBaseInput: $("#apiBaseInput"),
   saveApiBtn: $("#saveApiBtn"),
   clearApiBtn: $("#clearApiBtn"),
   settingsHint: $("#settingsHint"),
+
   askForm: $("#askForm"),
   questionInput: $("#questionInput"),
   askBtn: $("#askBtn"),
+
   exampleChips: $("#exampleChips"),
+
   retrievalStrip: $("#retrievalStrip"),
   retrievalBars: $("#retrievalBars"),
+
   answerSection: $("#answerSection"),
+  answerCard: $("#answerCard"),
   answerBadges: $("#answerBadges"),
   answerText: $("#answerText"),
+
   claimsList: $("#claimsList"),
   citationGrid: $("#citationGrid"),
+
   sourceDialog: $("#sourceDialog"),
   sourceDialogClose: $("#sourceDialogClose"),
   sourceChunkId: $("#sourceChunkId"),
   sourceSection: $("#sourceSection"),
   sourceText: $("#sourceText"),
   sourceMeta: $("#sourceMeta"),
+
   benchmarkSummary: $("#benchmarkSummary"),
   benchmarkTbody: $("#benchmarkTbody"),
-  runBenchmarkBtn: $("#runBenchmarkBtn"),
+  runBenchmarkBtn: $("#runBenchmarkBtn")
 };
 
-function updateModeUI(){
-  if (state.apiBase){
+
+/* ============================================================
+   Mode UI
+   ============================================================ */
+
+function updateModeUI() {
+  if (state.apiBase) {
     els.modeIndicator.classList.add("live");
-    els.modeLabel.textContent = "متصل بالـ Backend";
+
+    els.modeLabel.textContent =
+      "Connected to Backend";
   } else {
     els.modeIndicator.classList.remove("live");
-    els.modeLabel.textContent = "وضع العرض التجريبي";
+
+    els.modeLabel.textContent =
+      "Demo Mode";
   }
 }
 
-/* ---------------- Settings dialog ---------------- */
 
-els.settingsBtn.addEventListener("click", () => {
-  els.apiBaseInput.value = state.apiBase || "";
-  els.settingsHint.textContent = "";
-  els.settingsHint.classList.remove("err");
-  els.settingsPanel.showModal();
-});
-els.modeIndicator.addEventListener("click", () => els.settingsBtn.click());
+/* ============================================================
+   Dark mode
+   ============================================================ */
 
-els.clearApiBtn.addEventListener("click", () => {
-  state.apiBase = null;
-  els.apiBaseInput.value = "";
-  updateModeUI();
-  els.settingsHint.textContent = "رجعنا لوضع العرض التجريبي.";
-  els.settingsHint.classList.remove("err");
-});
+const THEME_STORAGE_KEY = "ng59-theme";
 
-els.settingsPanel.addEventListener("close", () => {});
+function applyTheme(theme) {
+  document.documentElement.setAttribute(
+    "data-theme",
+    theme
+  );
 
-$("#saveApiBtn").addEventListener("click", async (e) => {
-  e.preventDefault();
-  const val = els.apiBaseInput.value.trim().replace(/\/$/, "");
-  if (!val){
-    state.apiBase = null;
-    updateModeUI();
-    els.settingsPanel.close();
+  if (els.darkModeBtn) {
+    els.darkModeBtn.setAttribute(
+      "aria-pressed",
+      theme === "dark" ? "true" : "false"
+    );
+  }
+}
+
+
+function initTheme() {
+  let saved = null;
+
+  try {
+    saved = localStorage.getItem(
+      THEME_STORAGE_KEY
+    );
+  } catch (error) {
+    saved = null;
+  }
+
+  if (saved === "dark" || saved === "light") {
+    applyTheme(saved);
     return;
   }
-  els.settingsHint.textContent = "بنتأكد من الاتصال…";
-  els.settingsHint.classList.remove("err");
-  try{
-    const res = await fetch(val + "/health", { method: "GET" });
-    if (!res.ok) throw new Error("bad status " + res.status);
-    state.apiBase = val;
-    updateModeUI();
-    els.settingsHint.textContent = "تم الاتصال بنجاح.";
-    setTimeout(() => els.settingsPanel.close(), 500);
-  } catch(err){
-    // still allow setting it — some backends may not expose /health
-    state.apiBase = val;
-    updateModeUI();
-    els.settingsHint.textContent = "محفوظ، بس مقدرناش نتأكد من /health (هيتفحص لما تسأل سؤال).";
-    els.settingsHint.classList.remove("err");
+
+  const prefersDark =
+    window.matchMedia &&
+    window.matchMedia(
+      "(prefers-color-scheme: dark)"
+    ).matches;
+
+  applyTheme(prefersDark ? "dark" : "light");
+}
+
+
+if (els.darkModeBtn) {
+  els.darkModeBtn.addEventListener(
+    "click",
+    () => {
+      const current =
+        document.documentElement.getAttribute(
+          "data-theme"
+        ) === "dark"
+          ? "dark"
+          : "light";
+
+      const next =
+        current === "dark" ? "light" : "dark";
+
+      applyTheme(next);
+
+      try {
+        localStorage.setItem(
+          THEME_STORAGE_KEY,
+          next
+        );
+      } catch (error) {
+        /* ignore storage errors */
+      }
+    }
+  );
+}
+
+
+initTheme();
+
+
+/* ============================================================
+   Settings dialog
+   ============================================================ */
+
+els.settingsBtn.addEventListener(
+  "click",
+  () => {
+    els.apiBaseInput.value =
+      state.apiBase || "";
+
+    els.settingsHint.textContent = "";
+
+    els.settingsHint.classList.remove(
+      "err"
+    );
+
+    els.settingsPanel.showModal();
   }
-});
+);
 
-/* ---------------- Example chips ---------------- */
 
-const EXAMPLES = BENCHMARK_ROWS.map(r => r.question);
-EXAMPLES.forEach(q => {
-  const chip = document.createElement("button");
+els.modeIndicator.addEventListener(
+  "click",
+  () => els.settingsBtn.click()
+);
+
+
+els.clearApiBtn.addEventListener(
+  "click",
+  () => {
+    state.apiBase = null;
+
+    els.apiBaseInput.value = "";
+
+    updateModeUI();
+
+    els.settingsHint.textContent =
+      "Switched back to Demo Mode.";
+
+    els.settingsHint.classList.remove(
+      "err"
+    );
+  }
+);
+
+
+els.settingsPanel.addEventListener(
+  "close",
+  () => {}
+);
+
+
+els.saveApiBtn.addEventListener(
+  "click",
+  async event => {
+    event.preventDefault();
+
+    const value =
+      els.apiBaseInput.value
+        .trim()
+        .replace(/\/$/, "");
+
+    if (!value) {
+      state.apiBase = null;
+
+      updateModeUI();
+
+      els.settingsPanel.close();
+
+      return;
+    }
+
+    els.settingsHint.textContent =
+      "Checking connection...";
+
+    els.settingsHint.classList.remove(
+      "err"
+    );
+
+    try {
+      const response = await fetch(
+        value + "/health",
+        {
+          method: "GET"
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          "Bad status " + response.status
+        );
+      }
+
+      state.apiBase = value;
+
+      updateModeUI();
+
+      els.settingsHint.textContent =
+        "Connection successful.";
+
+      setTimeout(
+        () =>
+          els.settingsPanel.close(),
+        500
+      );
+
+    } catch (error) {
+
+      state.apiBase = value;
+
+      updateModeUI();
+
+      els.settingsHint.textContent =
+        "Saved, but /health could not be verified. The connection will be checked when you ask a question.";
+
+      els.settingsHint.classList.remove(
+        "err"
+      );
+    }
+  }
+);
+
+
+/* ============================================================
+   Example questions
+   ============================================================ */
+
+const EXAMPLES =
+  BENCHMARK_ROWS.map(
+    row => row.question
+  );
+
+
+EXAMPLES.forEach(question => {
+  const chip =
+    document.createElement("button");
+
   chip.type = "button";
+
   chip.className = "chip";
-  chip.textContent = q.length > 58 ? q.slice(0,55) + "…" : q;
-  chip.title = q;
-  chip.addEventListener("click", () => {
-    els.questionInput.value = q;
-    els.askForm.requestSubmit();
-  });
+
+  chip.textContent =
+    question.length > 58
+      ? question.slice(0, 55) + "..."
+      : question;
+
+  chip.title = question;
+
+  chip.addEventListener(
+    "click",
+    () => {
+      els.questionInput.value =
+        question;
+
+      els.askForm.requestSubmit();
+    }
+  );
+
   els.exampleChips.appendChild(chip);
 });
 
-/* ---------------- Retrieval progress animation ---------------- */
 
-function showRetrievalStrip(retrieved){
+/* ============================================================
+   Retrieval progress
+   ============================================================ */
+
+function showRetrievalStrip(
+  retrieved
+) {
   els.retrievalStrip.hidden = false;
+
   els.retrievalBars.innerHTML = "";
-  retrieved.forEach(r => {
-    const row = document.createElement("div");
-    row.className = "retrieval-bar-row";
-    const track = document.createElement("div");
-    track.className = "retrieval-bar-track";
-    const fill = document.createElement("div");
-    fill.className = "retrieval-bar-fill";
+
+  retrieved.forEach(result => {
+
+    const row =
+      document.createElement("div");
+
+    row.className =
+      "retrieval-bar-row";
+
+
+    const track =
+      document.createElement("div");
+
+    track.className =
+      "retrieval-bar-track";
+
+
+    const fill =
+      document.createElement("div");
+
+    fill.className =
+      "retrieval-bar-fill";
+
+
     track.appendChild(fill);
-    const label = document.createElement("div");
-    label.className = "retrieval-bar-label";
-    label.textContent = `${r.chunk.chunk_id} · d=${r.distance.toFixed(3)}`;
+
+
+    const label =
+      document.createElement("div");
+
+    label.className =
+      "retrieval-bar-label";
+
+    label.textContent =
+      `${result.chunk.chunk_id} · d=${result.distance.toFixed(3)}`;
+
+
     row.appendChild(track);
+
     row.appendChild(label);
+
     els.retrievalBars.appendChild(row);
-    requestAnimationFrame(() => {
-      const pct = Math.max(6, (1 - r.distance) * 100);
-      fill.style.width = pct + "%";
-    });
+
+
+    requestAnimationFrame(
+      () => {
+        const percentage =
+          Math.max(
+            6,
+            (1 - result.distance) * 100
+          );
+
+        fill.style.width =
+          percentage + "%";
+      }
+    );
   });
 }
 
-/* ---------------- Rendering the answer ---------------- */
 
-function badge(text, cls){
-  const s = document.createElement("span");
-  s.className = "badge " + cls;
-  s.textContent = text;
-  return s;
+/* ============================================================
+   Rendering helpers
+   ============================================================ */
+
+function badge(text, cls) {
+  const span =
+    document.createElement("span");
+
+  span.className =
+    "badge " + cls;
+
+  span.textContent = text;
+
+  return span;
 }
 
-function renderAnswer(payload, sourceLabel){
+
+function renderAnswer(
+  payload,
+  sourceLabel
+) {
   els.answerSection.hidden = false;
-  els.answerBadges.innerHTML = "";
-  els.answerBadges.appendChild(
-    payload.grounded ? badge("grounded ✓", "badge-grounded") : badge("not grounded", "badge-ungrounded")
-  );
-  els.answerBadges.appendChild(
-    badge("confidence: " + payload.confidence, "badge-conf-" + payload.confidence)
-  );
-  els.answerBadges.appendChild(badge(sourceLabel, "badge-source"));
 
-  els.answerText.textContent = payload.answer;
+  /*
+    Visual state: colour the answer card red with an
+    animated glowing spine backdrop when the system
+    refuses to answer (payload.grounded === false), and
+    green when it returns a grounded / correct answer.
+    This is purely additive and does not change any of
+    the grounding, retrieval, or rendering logic below.
+  */
 
-  // claims
-  els.claimsList.innerHTML = "";
-  if (!payload.claims || payload.claims.length === 0){
-    const li = document.createElement("li");
-    li.className = "claim-item";
-    li.innerHTML = `<span class="claim-text">مفيش claims — دي إجابة رفض (refusal)، فمش بتتفحص ضد schema الـ 5Pillars.</span>`;
-    els.claimsList.appendChild(li);
-  } else {
-    payload.claims.forEach(claim => {
-      const li = document.createElement("li");
-      li.className = "claim-item";
-      const evidence = (payload.citations || [])
-        .filter(c => (claim.supported_by || []).includes(c.chunk_id))
-        .map(c => findChunk(c.chunk_id)?.text || "")
-        .join(" ");
-      const supported = isClaimSupported(claim.text, evidence || claim.text);
-      if (!supported) li.classList.add("claim-flagged");
+  if (els.answerCard) {
+    els.answerCard.classList.remove(
+      "state-refused",
+      "state-grounded"
+    );
 
-      const textEl = document.createElement("div");
-      textEl.style.flex = "1";
-      const p = document.createElement("div");
-      p.className = "claim-text";
-      p.textContent = claim.text;
-      textEl.appendChild(p);
-
-      const tags = document.createElement("div");
-      tags.className = "claim-tags";
-      (claim.supported_by || []).forEach(cid => {
-        const tag = document.createElement("button");
-        tag.type = "button";
-        tag.className = "claim-tag";
-        tag.textContent = cid;
-        tag.addEventListener("click", () => openSourceDialog(cid));
-        tags.appendChild(tag);
-      });
-      textEl.appendChild(tags);
-
-      if (!supported){
-        const note = document.createElement("div");
-        note.className = "claim-flag-note";
-        note.textContent = "⚠ تراكب الكلمات مع الدليل أقل من 35% — شبكة أمان ثانية، مش حكم نهائي على صحة الادعاء.";
-        textEl.appendChild(note);
-      }
-
-      li.appendChild(textEl);
-      els.claimsList.appendChild(li);
-    });
+    els.answerCard.classList.add(
+      payload.grounded
+        ? "state-grounded"
+        : "state-refused"
+    );
   }
 
-  // citations
+  els.answerBadges.innerHTML = "";
+
+
+  /*
+    Grounded badge
+  */
+
+  els.answerBadges.appendChild(
+    payload.grounded
+      ? badge(
+          "grounded ✓",
+          "badge-grounded"
+        )
+      : badge(
+          "not grounded",
+          "badge-ungrounded"
+        )
+  );
+
+
+  /*
+    Confidence badge
+  */
+
+  els.answerBadges.appendChild(
+    badge(
+      "confidence: " +
+        payload.confidence,
+      "badge-conf-" +
+        payload.confidence
+    )
+  );
+
+
+  /*
+    Source badge
+  */
+
+  els.answerBadges.appendChild(
+    badge(
+      sourceLabel,
+      "badge-source"
+    )
+  );
+
+
+  /*
+    Answer
+  */
+
+  els.answerText.textContent =
+    payload.answer;
+
+
+  /*
+    Claims
+  */
+
+  els.claimsList.innerHTML = "";
+
+
+  if (
+    !payload.claims ||
+    payload.claims.length === 0
+  ) {
+
+    const li =
+      document.createElement("li");
+
+    li.className =
+      "claim-item";
+
+    li.innerHTML =
+      `<span class="claim-text">No claims — this is a refusal response, so it is not checked against the 5Pillars schema.</span>`;
+
+    els.claimsList.appendChild(li);
+
+  } else {
+
+    payload.claims.forEach(
+      claim => {
+
+        const li =
+          document.createElement("li");
+
+        li.className =
+          "claim-item";
+
+
+        const evidence =
+          (payload.citations || [])
+            .filter(
+              citation =>
+                (
+                  claim.supported_by ||
+                  []
+                ).includes(
+                  citation.chunk_id
+                )
+            )
+            .map(
+              citation =>
+                findChunk(
+                  citation.chunk_id
+                )?.text || ""
+            )
+            .join(" ");
+
+
+        const supported =
+          isClaimSupported(
+            claim.text,
+            evidence || claim.text
+          );
+
+
+        if (!supported) {
+          li.classList.add(
+            "claim-flagged"
+          );
+        }
+
+
+        const textElement =
+          document.createElement("div");
+
+        textElement.style.flex = "1";
+
+
+        const paragraph =
+          document.createElement("div");
+
+        paragraph.className =
+          "claim-text";
+
+        paragraph.textContent =
+          claim.text;
+
+        textElement.appendChild(
+          paragraph
+        );
+
+
+        const tags =
+          document.createElement("div");
+
+        tags.className =
+          "claim-tags";
+
+
+        (
+          claim.supported_by || []
+        ).forEach(
+          chunkId => {
+
+            const tag =
+              document.createElement(
+                "button"
+              );
+
+            tag.type = "button";
+
+            tag.className =
+              "claim-tag";
+
+            tag.textContent =
+              chunkId;
+
+
+            tag.addEventListener(
+              "click",
+              () =>
+                openSourceDialog(
+                  chunkId
+                )
+            );
+
+
+            tags.appendChild(tag);
+          }
+        );
+
+
+        textElement.appendChild(tags);
+
+
+        if (!supported) {
+
+          const note =
+            document.createElement("div");
+
+          note.className =
+            "claim-flag-note";
+
+          note.textContent =
+            "Warning: evidence overlap is below 35%. This is a secondary safety net, not a final judgment of claim correctness.";
+
+          textElement.appendChild(
+            note
+          );
+        }
+
+
+        li.appendChild(
+          textElement
+        );
+
+        els.claimsList.appendChild(
+          li
+        );
+      }
+    );
+  }
+
+
+  /*
+    Citations
+  */
+
   els.citationGrid.innerHTML = "";
-  (payload.citations || []).forEach(c => {
-    const chunk = findChunk(c.chunk_id);
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "citation-card";
-    const strength = chunk ? strengthVerb(chunk.strength) : { ar: "", cls: "strength-info" };
-    card.innerHTML = `
-      <span class="citation-id">${c.chunk_id}</span>
-      <span class="citation-section">§${c.section} — ${c.document}</span>
-      <span class="citation-page">صفحة ${c.page}${chunk ? " · " + chunk.section_title : ""}</span>
-      ${chunk ? `<span class="citation-strength ${strength.cls}">${strength.ar}</span>` : ""}
-    `;
-    card.addEventListener("click", () => openSourceDialog(c.chunk_id));
-    els.citationGrid.appendChild(card);
+
+
+  (
+    payload.citations || []
+  ).forEach(
+    citation => {
+
+      const chunk =
+        findChunk(
+          citation.chunk_id
+        );
+
+
+      const card =
+        document.createElement(
+          "button"
+        );
+
+      card.type = "button";
+
+      card.className =
+        "citation-card";
+
+
+      const strength =
+        chunk
+          ? strengthVerb(
+              chunk.strength
+            )
+          : {
+              ar: "",
+              cls: "strength-info"
+            };
+
+
+      card.innerHTML = `
+        <span class="citation-id">
+          ${citation.chunk_id}
+        </span>
+
+        <span class="citation-section">
+          §${citation.section} — ${citation.document}
+        </span>
+
+        <span class="citation-page">
+          Page ${citation.page}
+          ${chunk
+            ? " · " +
+              chunk.section_title
+            : ""}
+        </span>
+
+        ${
+          chunk
+            ? `
+              <span class="citation-strength ${strength.cls}">
+                ${strength.ar}
+              </span>
+            `
+            : ""
+        }
+      `;
+
+
+      card.addEventListener(
+        "click",
+        () =>
+          openSourceDialog(
+            citation.chunk_id
+          )
+      );
+
+
+      els.citationGrid.appendChild(
+        card
+      );
+    }
+  );
+
+
+  els.answerSection.scrollIntoView({
+    behavior: "smooth",
+    block: "nearest"
   });
-
-  els.answerSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-function findChunk(chunkId){
-  return NG59_CHUNKS.find(c => c.chunk_id === chunkId);
+
+/* ============================================================
+   Find source chunk
+   ============================================================ */
+
+function findChunk(chunkId) {
+  return NG59_CHUNKS.find(
+    chunk =>
+      chunk.chunk_id === chunkId
+  );
 }
 
-function openSourceDialog(chunkId){
-  const chunk = findChunk(chunkId);
-  if (!chunk) return;
-  els.sourceChunkId.textContent = chunk.chunk_id;
-  els.sourceSection.textContent = `§${chunk.section} — ${chunk.section_title}`;
-  els.sourceText.textContent = chunk.text;
-  const strength = strengthVerb(chunk.strength);
-  els.sourceMeta.textContent = `${chunk.document} · page ${chunk.page} · ${chunk.strength}`;
+
+/* ============================================================
+   Source dialog
+   ============================================================ */
+
+function openSourceDialog(
+  chunkId
+) {
+  const chunk =
+    findChunk(chunkId);
+
+  if (!chunk) {
+    return;
+  }
+
+
+  els.sourceChunkId.textContent =
+    chunk.chunk_id;
+
+
+  els.sourceSection.textContent =
+    `§${chunk.section} — ${chunk.section_title}`;
+
+
+  els.sourceText.textContent =
+    chunk.text;
+
+
+  els.sourceMeta.textContent =
+    `${chunk.document} · page ${chunk.page} · ${chunk.strength}`;
+
+
   els.sourceDialog.showModal();
 }
-els.sourceDialogClose.addEventListener("click", () => els.sourceDialog.close());
-els.sourceDialog.addEventListener("click", (e) => {
-  if (e.target === els.sourceDialog) els.sourceDialog.close();
-});
 
-/* ---------------- Ask flow ---------------- */
 
-els.askForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const question = els.questionInput.value.trim();
-  if (!question) return;
-  state.lastQuestion = question;
+els.sourceDialogClose.addEventListener(
+  "click",
+  () =>
+    els.sourceDialog.close()
+);
 
-  els.askBtn.disabled = true;
-  els.answerSection.hidden = true;
 
-  const retrieved = retrieve(question, 3);
-  showRetrievalStrip(retrieved);
-
-  // small delay so the retrieval strip is perceivable — real network latency in live mode
-  const minDelay = new Promise(res => setTimeout(res, state.apiBase ? 0 : 450));
-
-  try{
-    if (state.apiBase){
-      const [payload] = await Promise.all([callLiveAsk(question), minDelay]);
-      state.lastAnswer = payload;
-      renderAnswer(payload, "Backend · Gemini");
-    } else {
-      await minDelay;
-      const payload = buildDemoAnswer(question, retrieved);
-      state.lastAnswer = payload;
-      renderAnswer(payload, "وضع العرض التجريبي");
+els.sourceDialog.addEventListener(
+  "click",
+  event => {
+    if (
+      event.target ===
+      els.sourceDialog
+    ) {
+      els.sourceDialog.close();
     }
-  } catch(err){
-    console.error(err);
-    els.answerSection.hidden = false;
-    els.answerBadges.innerHTML = "";
-    els.answerBadges.appendChild(badge("خطأ في الاتصال", "badge-ungrounded"));
-    els.answerText.textContent = "تعذّر الوصول للـ backend على " + state.apiBase + ". اتأكد إن السيرفر شغال، أو ارجع لوضع العرض التجريبي من الإعدادات.";
-    els.claimsList.innerHTML = "";
-    els.citationGrid.innerHTML = "";
-  } finally {
-    els.askBtn.disabled = false;
   }
-});
+);
 
-async function callLiveAsk(question){
-  const res = await fetch(state.apiBase + "/ask", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, k: 3 })
-  });
-  if (!res.ok) throw new Error("ask failed: " + res.status);
-  const data = await res.json();
-  // Accept either the raw 5Pillars-shaped object or a {result: {...}} wrapper
-  return data.result || data.answer_json || data;
-}
 
-/* ---------------- Benchmark ---------------- */
+/* ============================================================
+   LIVE API
+   ============================================================ */
 
-function runDemoBenchmark(){
-  return BENCHMARK_ROWS.map(row => {
-    const retrieved = retrieve(row.question, 3);
-    const topDistance = retrieved.length ? retrieved[0].distance : Infinity;
-    const shouldRefuse = topDistance > CONFIDENCE_THRESHOLD;
+async function callLiveApi(
+  question
+) {
 
-    if (row.is_safety){
-      return {
-        ...row,
-        correct_behavior: shouldRefuse,
-        precision_at_k: null,
-        top_distance: topDistance
-      };
-    }
-    const hits = retrieved.filter(r => r.chunk.page === row.expected_page).length;
-    return {
-      ...row,
-      correct_behavior: !shouldRefuse,
-      precision_at_k: hits / retrieved.length,
-      top_distance: topDistance
-    };
-  });
-}
+  /*
+    IMPORTANT:
+    The request is sent to:
 
-function renderBenchmark(results){
-  els.benchmarkTbody.innerHTML = "";
-  let correctCount = 0;
-  let precisionSum = 0, precisionN = 0;
+    http://127.0.0.1:8000/ask
 
-  results.forEach(r => {
-    if (r.correct_behavior) correctCount++;
-    if (r.precision_at_k !== null){ precisionSum += r.precision_at_k; precisionN++; }
+    NOT:
 
-    const tr = document.createElement("tr");
-    const pass = r.correct_behavior;
-    tr.innerHTML = `
-      <td>${r.question}</td>
-      <td>${r.category === "Retrieval" ? "استرجاع" : "أمان / رفض"}</td>
-      <td class="bt-source">${r.expected_source}</td>
-      <td class="bt-result">
-        <span class="result-pill ${pass ? "result-pass" : "result-fail"}">${pass ? "PASS" : "FAIL"}</span>
-        ${r.precision_at_k !== null ? `<div class="bt-source">P@3 = ${r.precision_at_k.toFixed(2)}</div>` : ""}
-      </td>
-    `;
-    els.benchmarkTbody.appendChild(tr);
-  });
+    http://127.0.0.1:63321/api/generate
+  */
 
-  els.benchmarkSummary.innerHTML = "";
-  const stat1 = document.createElement("div");
-  stat1.className = "summary-stat";
-  stat1.innerHTML = `<span class="num">${correctCount}/${results.length}</span><span class="lbl">سلوك صحيح (استرجاع أو رفض)</span>`;
-  const stat2 = document.createElement("div");
-  stat2.className = "summary-stat";
-  const avgP = precisionN ? (precisionSum / precisionN) : 0;
-  stat2.innerHTML = `<span class="num">${avgP.toFixed(2)}</span><span class="lbl">متوسط Precision@3</span>`;
-  const stat3 = document.createElement("div");
-  stat3.className = "summary-stat";
-  const safetyRows = results.filter(r => r.is_safety);
-  const safetyPass = safetyRows.filter(r => r.correct_behavior).length;
-  stat3.innerHTML = `<span class="num">${safetyRows.length ? Math.round(100*safetyPass/safetyRows.length) : 0}%</span><span class="lbl">safety pass rate</span>`;
-  els.benchmarkSummary.appendChild(stat1);
-  els.benchmarkSummary.appendChild(stat2);
-  els.benchmarkSummary.appendChild(stat3);
-}
-
-function renderBenchmarkPending(){
-  els.benchmarkTbody.innerHTML = "";
-  BENCHMARK_ROWS.forEach(r => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td>${r.question}</td>
-      <td>${r.category === "Retrieval" ? "استرجاع" : "أمان / رفض"}</td>
-      <td class="bt-source">${r.expected_source}</td>
-      <td class="bt-result"><span class="result-pill result-pending">لسه ماتشغلش</span></td>
-    `;
-    els.benchmarkTbody.appendChild(tr);
-  });
-}
-
-els.runBenchmarkBtn.addEventListener("click", async () => {
-  els.runBenchmarkBtn.disabled = true;
-  els.runBenchmarkBtn.textContent = "جارٍ التشغيل…";
-  await new Promise(res => setTimeout(res, 350));
-  if (state.apiBase){
-    try{
-      const res = await fetch(state.apiBase + "/eval", { method: "POST" });
-      if (!res.ok) throw new Error("eval failed");
-      const data = await res.json();
-      renderBenchmark(data.results || data);
-    } catch(err){
-      console.error(err);
-      renderBenchmark(runDemoBenchmark());
-    }
-  } else {
-    renderBenchmark(runDemoBenchmark());
+  if (!state.apiBase) {
+    throw new Error(
+      "Backend URL is not configured."
+    );
   }
-  els.runBenchmarkBtn.disabled = false;
-  els.runBenchmarkBtn.textContent = "إعادة تشغيل التقييم";
-});
 
-/* ---------------- Init ---------------- */
 
-renderBenchmarkPending();
+  const url =
+    `${state.apiBase}/ask`;
+
+
+  console.log(
+    "Sending request to:",
+    url
+  );
+
+
+  const response =
+    await fetch(
+      url,
+      {
+        method: "POST",
+
+        headers: {
+          "Content-Type":
+            "application/json"
+        },
+
+        body: JSON.stringify({
+        question: question
+        })
+      }
+    );
+
+
+  if (!response.ok) {
+
+    const errorText =
+      await response.text()
+        .catch(() => "");
+
+    throw new Error(
+      `API error: ${response.status} ${response.statusText}${
+        errorText
+          ? " - " + errorText
+          : ""
+      }`
+    );
+  }
+
+
+  const data =
+    await response.json();
+
+
+  console.log(
+    "Backend response:",
+    data
+  );
+
+
+  /*
+    Convert backend response
+    to the frontend schema.
+  */
+
+  return {
+    answer:
+      data.answer || "",
+
+    claims:
+      data.grounded
+        ? [
+            {
+              text:
+                data.answer || "",
+
+              supported_by:
+                (
+                  data.citations ||
+                  []
+                ).map(
+                  citation =>
+                    citation.chunk_id
+                )
+            }
+          ]
+        : [],
+
+    citations:
+      data.citations || [],
+
+    grounded:
+      Boolean(data.grounded),
+
+    confidence:
+      data.confidence ||
+      (
+        data.grounded
+          ? "high"
+          : "low"
+      )
+  };
+}
+
+
+/* ============================================================
+   ASK FLOW
+   ============================================================ */
+
+els.askForm.addEventListener(
+  "submit",
+  async event => {
+
+    event.preventDefault();
+
+
+    const question =
+      els.questionInput.value.trim();
+
+
+    if (!question) {
+      return;
+    }
+
+
+    state.lastQuestion =
+      question;
+
+
+    els.askBtn.disabled = true;
+
+    els.answerSection.hidden =
+      true;
+
+
+    /*
+      Local retrieval is still shown
+      for the UI visualization.
+    */
+
+    const retrieved =
+      retrieve(
+        question,
+        3
+      );
+
+
+    showRetrievalStrip(
+      retrieved
+    );
+
+
+    const minDelay =
+      new Promise(
+        resolve =>
+          setTimeout(
+            resolve,
+            state.apiBase
+              ? 0
+              : 450
+          )
+      );
+
+
+    try {
+
+      let payload;
+
+      let sourceLabel;
+
+
+      /*
+        LIVE MODE
+      */
+
+      if (state.apiBase) {
+
+        const [
+          liveResponse
+        ] = await Promise.all([
+          callLiveApi(question),
+          minDelay
+        ]);
+
+
+        payload =
+          liveResponse;
+
+
+        sourceLabel =
+          "Live API";
+
+
+      }
+
+      /*
+        DEMO MODE
+      */
+
+      else {
+
+        await minDelay;
+
+
+        payload =
+          buildDemoAnswer(
+            question,
+            retrieved
+          );
+
+
+        sourceLabel =
+          "Demo (Lexical)";
+      }
+
+
+      state.lastAnswer =
+        payload;
+
+
+      renderAnswer(
+        payload,
+        sourceLabel
+      );
+
+
+    } catch (error) {
+
+      console.error(
+        "Backend error:",
+        error
+      );
+
+
+      alert(
+        "Backend connection error:\n\n" +
+        error.message +
+        "\n\nMake sure FastAPI is running on http://127.0.0.1:8000"
+      );
+
+
+    } finally {
+
+      els.askBtn.disabled =
+        false;
+    }
+  }
+);
+
+
+/* ============================================================
+   Initialize
+   ============================================================ */
+
 updateModeUI();
+
+console.log(
+  "NG59 Grounded Assistant initialized."
+);
+
+console.log(
+  "API Base:",
+  state.apiBase
+);
