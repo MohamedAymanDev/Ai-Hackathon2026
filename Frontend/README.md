@@ -1,72 +1,182 @@
-# NG59 Grounded Assistant — الفرونت إند
+# NG59 Grounded Assistant — Frontend
 
-فرونت إند كامل لمشروع NG59 RAG (ألم أسفل الظهر وعرق النسا — NICE Guideline NG59)، مبني بـ HTML/CSS/JS خالص من غير أي build step، عشان تفتحه على طول.
+A complete frontend for the **NG59 RAG project** (Low Back Pain and Sciatica — NICE Guideline NG59), built with pure **HTML/CSS/JavaScript** with no build step, so you can open it directly.
 
-## التشغيل
+## Running the Application
 
-افتح `index.html` في أي متصفح — مفيش حاجة تتثبت. كل الداتا (chunks الدليل + أسئلة الـ benchmark) متضمنة جوه `app.js` عشان التطبيق يشتغل حتى وهو مفتوح من الجهاز مباشرة (`file://`) من غير سيرفر.
+Open `index.html` in any browser — nothing needs to be installed.
 
-لو عايز تشغّله عن طريق سيرفر بسيط (اختياري):
+All data (guideline chunks + benchmark questions) is embedded inside `app.js`, allowing the application to run directly from your computer using `file://` without requiring a server.
+
+If you want to run it through a simple local server (optional):
+
 ```bash
 cd ng59-frontend
+
 python3 -m http.server 5500
-# افتح http://localhost:5500
+
+# Open http://localhost:5500
 ```
 
-## وضعين للتشغيل
+## Two Operating Modes
 
-### 1. وضع العرض التجريبي (الافتراضي)
-مسترجع حقيقي (lexical retrieval — تراكب كلمات) بيشتغل جوه المتصفح على نص NG59 الفعلي (45 chunk مستخرجين من الـ PDF بترقيم الأقسام والصفحات الحقيقية). مفيش أي نموذج لغوي هنا — الإجابة بتتبني من نص الـ chunks المسترجعة نفسها، ومنطق الرفض (threshold = 0.70) والـ confidence levels بيحاكي بالظبط اللي اتعمل في الـ notebook (Day 3/4):
-- `retrieve()` ≈ `retrieve(vectordb, question, k)`
-- عتبة الرفض ≈ `CONFIDENCE_THRESHOLD` المعايرة بنفس الصيغة: `(max(answerable) + min(unanswerable)) / 2`
-- `isClaimSupported()` ≈ `is_claim_supported()` (هيوريستيك تراكب الكلمات، شبكة أمان ثانية مش حكم نهائي)
+### 1. Demo Mode — Default
 
-### 2. وضع الاتصال بالـ Backend الحقيقي
-من زرار ⚙ في الأعلى، حط رابط الـ FastAPI backend (اللي بنيناه في المحادثة السابقة)، وهيتوجه الطلب فعليًا بدل المحاكاة المحلية.
+A real **lexical retrieval system** (word-overlap based retrieval) runs directly in the browser over the actual NG59 recommendation text below.
 
-**العقد المتوقع من الـ backend:**
+The demo contains **45 chunks extracted from the PDF**, including the real section numbers and page numbers.
 
-`POST {API_BASE}/ask`
+There is **no language model** involved in this mode. Answers are constructed directly from the retrieved chunks, and the refusal logic and confidence levels simulate the exact logic implemented in the notebook during **Day 3/4**.
+
+* `retrieve()` ≈ `retrieve(vectordb, question, k)`
+* Refusal threshold ≈ `CONFIDENCE_THRESHOLD`, calibrated using:
+  `(max(answerable) + min(unanswerable)) / 2`
+* `isClaimSupported()` ≈ `is_claim_supported()`
+
+  * A word-overlap heuristic used as a second safety layer, not as a final judgment
+
+### 2. Real Backend Connection Mode
+
+From the **⚙ Settings** button at the top, enter the URL of the FastAPI backend we built previously.
+
+Once configured, the frontend sends requests to the actual backend instead of using the local demo simulation.
+
+## Expected Backend Contract
+
+### `POST {API_BASE}/ask`
+
+Request:
+
 ```json
-// Request
-{ "question": "string", "k": 3 }
+{
+  "question": "string",
+  "k": 3
+}
+```
 
-// Response — لازم يطابق (أو يلف) بنية 5Pillars.json:
+Response — it should match, or wrap, the structure of `5Pillars.json`:
+
+```json
 {
   "answer": "string",
-  "claims": [{ "text": "string", "supported_by": ["doc-ng59-ch-0020"] }],
-  "citations": [{ "chunk_id": "doc-ng59-ch-0020", "document": "NICE Guideline NG59", "section": "1.2.6", "page": 7 }],
+  "claims": [
+    {
+      "text": "string",
+      "supported_by": [
+        "doc-ng59-ch-0020"
+      ]
+    }
+  ],
+  "citations": [
+    {
+      "chunk_id": "doc-ng59-ch-0020",
+      "document": "NICE Guideline NG59",
+      "section": "1.2.6",
+      "page": 7
+    }
+  ],
   "grounded": true,
   "confidence": "high"
 }
 ```
-الفرونت إند بيقبل الرد سواء كان الكائن ده مباشرة، أو ملفوف جوه `{ "result": {...} }` أو `{ "answer_json": {...} }`.
 
-`POST {API_BASE}/eval` — بيرجع نتائج تشغيل `Day4_Starter_Benchmark.csv`:
+The frontend accepts the response in any of the following forms:
+
 ```json
-{ "results": [ { "question": "...", "category": "...", "expected_source": "...", "correct_behavior": true, "precision_at_k": 1.0 }, ... ] }
+{
+  "answer": "...",
+  "claims": [],
+  "citations": [],
+  "grounded": true,
+  "confidence": "high"
+}
 ```
 
-`GET {API_BASE}/health` — اختياري، بيستخدم بس للتأكد من الاتصال وقت الحفظ في الإعدادات.
+or wrapped inside:
 
-> ملحوظة CORS: لازم الـ backend يسمح بالـ origin بتاع الصفحة اللي فاتح منها الفرونت إند (أو `*` وقت التطوير) عشان الـ `fetch` يشتغل.
-
-## هيكل الملفات
+```json
+{
+  "result": {
+    "answer": "...",
+    "claims": [],
+    "citations": [],
+    "grounded": true,
+    "confidence": "high"
+  }
+}
 ```
+
+or:
+
+```json
+{
+  "answer_json": {
+    "answer": "...",
+    "claims": [],
+    "citations": [],
+    "grounded": true,
+    "confidence": "high"
+  }
+}
+```
+
+### `POST {API_BASE}/eval`
+
+Runs the `Day4_Starter_Benchmark.csv` evaluation and returns results such as:
+
+```json
+{
+  "results": [
+    {
+      "question": "...",
+      "category": "...",
+      "expected_source": "...",
+      "correct_behavior": true,
+      "precision_at_k": 1.0
+    }
+  ]
+}
+```
+
+### `GET {API_BASE}/health`
+
+Optional endpoint used only to verify the backend connection when saving the API settings.
+
+> **CORS Note:** The backend must allow requests from the origin where the frontend is running. For development, you can temporarily allow `*` so that browser `fetch()` requests work correctly.
+
+## Project Structure
+
+```text
 ng59-frontend/
-├── index.html      — الصفحة الرئيسية (RTL عربي)
-├── styles.css       — نظام التصميم (IBM Plex Sans Arabic / Serif / Mono)
-├── app.js           — كل المنطق + بيانات NG59 و benchmark مضمّنة
+
+├── index.html          — Main page (Arabic RTL)
+├── styles.css          — Design system (IBM Plex Sans Arabic / Serif / Mono)
+├── app.js              — All application logic + embedded NG59 and benchmark data
 ├── data/
-│   ├── chunks.json      — نفس بيانات الـ chunks (لو حبيت تستخدمها في مكان تاني، مثلًا seed للـ backend الحقيقي)
-│   └── benchmark.json    — نفس أسئلة Day4_Starter_Benchmark.csv بصيغة JSON
+│   ├── chunks.json     — Same chunk data, available for other uses such as
+│   │                     seeding the real backend
+│   └── benchmark.json  — Same Day4_Starter_Benchmark.csv questions in JSON format
 └── README.md
 ```
 
-## دقة بيانات الـ demo mode
-الـ 45 chunk في `data/chunks.json` مستخرجين يدويًا من النص الحقيقي لملف `low-back-pain-and-sciatica-in-over-16s.pdf` (صفحات 5–12، التوصيات 1.1.1 حتى 1.3.9)، مع رقم الصفحة الصحيح لكل توصية (اتحقق منه بمقارنة نص كل صفحة PDF على حدة). تجربة أسئلة الـ benchmark الثلاثة الخاصة بالاسترجاع بتطابق الصفحة المتوقعة في `Day4_Starter_Benchmark.csv` بالظبط (صفحة 6 للأشعة، 7 للأحزمة/الكورسيهات، 8 للإبر الصينية).
+## Demo Mode Data Accuracy
 
-## اللي ممكن تزوده بعدين
-- ربط `data/chunks.json` فعليًا كـ seed data لبناء Chroma index في الـ backend، بدل الاعتماد على استخراج الـ PDF وقت التشغيل.
-- دعم streaming للإجابة (SSE) لو الـ backend يدعمها.
-- زرار تصدير نتيجة السؤال الحالي كـ JSON مطابق لـ 5Pillars.json.
+The **45 chunks** in `data/chunks.json` were manually extracted from the actual text of:
+
+`low-back-pain-and-sciatica-in-over-16s.pdf`
+
+They cover **pages 5–12** and recommendations **1.1.1 through 1.3.9**, with the correct page number assigned to each recommendation.
+
+The three retrieval-focused benchmark questions in `Day4_Starter_Benchmark.csv` match the expected pages exactly:
+
+* **Imaging** → Page 6
+* **Belts / corsets** → Page 7
+* **Acupuncture** → Page 8
+
+Each expected page was verified by comparing the recommendation text against the corresponding PDF page.
+
+## Possible Future Improvements
+
+* Connect `data/chunks.json` directly as seed data for building the Chroma index in the backend instead of extracting the PDF at runtime.
+* Add **streaming responses** using SSE if the backend supports it.
+* Add an **Export Current Result** button that exports the current question result as JSON compatible with `5Pillars.json`.
