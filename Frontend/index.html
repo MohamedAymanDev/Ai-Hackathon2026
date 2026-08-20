@@ -1,217 +1,207 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NG59 · مساعد موثّق بالدليل السريري</title>
+<title>NG59 · Grounded Assistant</title>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-
+ 
 <div class="skiptrace" aria-hidden="true"></div>
+<div class="orb one" aria-hidden="true"></div>
+<div class="orb two" aria-hidden="true"></div>
+<div class="orb three" aria-hidden="true"></div>
 
+<!--
+  Permanent page spines: always visible / always glowing while
+  the app is running, independent of the answer card's
+  refused/grounded state. Green on the left, red on the right.
+  Rendered as animated curved glowing SVG lines. Purely
+  decorative — does not affect any existing structure.
+-->
+<div class="page-spine page-spine-left" aria-hidden="true">
+  <svg class="page-spine-svg" viewBox="0 0 40 800" preserveAspectRatio="none">
+    <path class="spine-glow" d="M20,0 Q40,50 20,100 Q0,150 20,200 Q40,250 20,300 Q0,350 20,400 Q40,450 20,500 Q0,550 20,600 Q40,650 20,700 Q0,750 20,800"></path>
+    <path class="spine-flow" d="M20,0 Q40,50 20,100 Q0,150 20,200 Q40,250 20,300 Q0,350 20,400 Q40,450 20,500 Q0,550 20,600 Q40,650 20,700 Q0,750 20,800"></path>
+  </svg>
+</div>
+<div class="page-spine page-spine-right" aria-hidden="true">
+  <svg class="page-spine-svg" viewBox="0 0 40 800" preserveAspectRatio="none">
+    <path class="spine-glow" d="M20,0 Q0,50 20,100 Q40,150 20,200 Q0,250 20,300 Q40,350 20,400 Q0,450 20,500 Q40,550 20,600 Q0,650 20,700 Q40,750 20,800"></path>
+    <path class="spine-flow" d="M20,0 Q0,50 20,100 Q40,150 20,200 Q0,250 20,300 Q40,350 20,400 Q0,450 20,500 Q40,550 20,600 Q0,650 20,700 Q40,750 20,800"></path>
+  </svg>
+</div>
+ 
+<div class="app">
+ 
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
-      <span class="brand-mark">NG59</span>
-      <span class="brand-sub">مساعد موثّق بالدليل السريري</span>
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M9 12.5l2 2 4-4.5"></path>
+          <path d="M12 3l7 3v5.2c0 4.6-3 8.4-7 9.8-4-1.4-7-5.2-7-9.8V6l7-3Z"></path>
+        </svg>
+      </div>
+      <div>
+        <span class="brand-mark">NG59</span>
+        <span class="brand-sub">Grounded Guideline Assistant</span>
+      </div>
     </div>
     <div class="topbar-controls">
       <button class="mode-pill" id="modeIndicator" type="button" aria-haspopup="dialog" aria-controls="settingsPanel">
         <span class="dot" id="modeDot"></span>
-        <span id="modeLabel">وضع العرض التجريبي</span>
+        <span id="modeLabel">Demo Mode</span>
       </button>
-      <button class="icon-btn" id="settingsBtn" type="button" aria-label="الإعدادات">⚙</button>
+      <button class="icon-btn" id="darkModeBtn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+        <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="4.2"></circle>
+          <path d="M12 2.5v2.4M12 19.1v2.4M4.4 4.4l1.7 1.7M17.9 17.9l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.4 19.6l1.7-1.7M17.9 6.1l1.7-1.7"></path>
+        </svg>
+        <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z"></path>
+        </svg>
+      </button>
+      <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings">⚙</button>
     </div>
   </div>
 </header>
-
+ 
 <dialog id="settingsPanel">
   <form method="dialog" class="settings-form">
-    <h2>إعدادات الاتصال</h2>
+    <h2>Connection Settings</h2>
     <p class="settings-note">
-      بشكل افتراضي يعمل التطبيق في <strong>وضع العرض التجريبي</strong>: استرجاع حقيقي على نص NG59
-      يتم داخل المتصفح (تراكب كلمات)، بدون أي نموذج لغوي. لتوليد إجابات حقيقية عبر Gemini من الـ
-      backend اللي بنيناه (FastAPI)، حط رابط الـ API هنا.
+      By default, the application runs in <strong>Demo Mode</strong>: real retrieval over NG59 text
+      runs directly in the browser (keyword overlap), without any language model. To generate real
+      answers through Gemini from the backend we built (FastAPI), enter the API URL here.
     </p>
     <label class="field">
-      <span>رابط الـ Backend (API base URL)</span>
-      <input type="text" id="apiBaseInput" placeholder="مثال: http://localhost:8000" autocomplete="off" spellcheck="false">
+      <span>Backend API Base URL</span>
+      <input type="text" id="apiBaseInput" placeholder="Example: http://localhost:8000" autocomplete="off" spellcheck="false">
     </label>
     <div class="settings-actions">
-      <button type="button" class="btn btn-ghost" id="clearApiBtn">رجوع لوضع العرض التجريبي</button>
-      <button type="submit" class="btn btn-primary" id="saveApiBtn">حفظ والاتصال</button>
+      <button type="button" class="btn btn-ghost" id="clearApiBtn">Return to Demo Mode</button>
+      <button type="submit" class="btn btn-primary" id="saveApiBtn">Save & Connect</button>
     </div>
     <p class="settings-hint" id="settingsHint"></p>
   </form>
 </dialog>
-
+ 
 <main>
-
-  <!-- HERO / ASK -->
+ 
+  <!-- HERO -->
   <section class="hero" id="ask">
-    <div class="hero-eyebrow">مبني حصريًا على NICE Guideline NG59 — ألم أسفل الظهر وعرق النسا</div>
-    <h1>اسأل، ونتتبّع كل جملة في الإجابة لمصدرها في الدليل</h1>
-    <p class="hero-sub">
-      كل إجابة لازم تتبني على chunks مسترجعة فعليًا من الدليل. مفيش أي معلومة من برة النص،
-      ولو الدليل مايكفيش، النظام يرفض يجاوب بدل ما يخترع.
-    </p>
-
+    <div class="hero-main">
+      <div class="hero-label">NICE Guideline NG59 · 2016</div>
+      <h1>Ask a question. See exactly where the answer comes from.</h1>
+      <p>
+        A guideline-grounded assistant for low back pain and sciatica in adults. Every answer is
+        built only from retrieved passages, confidence scores, and page-level citations.
+      </p>
+      <div class="badges">
+        <span class="badge">Grounded answers</span>
+        <span class="badge">Chunk citations</span>
+        <span class="badge">Safe refusal logic</span>
+      </div>
+    </div>
+ 
+    <aside class="scope">
+      <div class="scope-label">Clinical scope</div>
+      <h3>Low back pain &amp; sciatica in adults over 16.</h3>
+      <p>Based on NICE Guideline NG59 for assessment and management across primary, community, and secondary care.</p>
+      <ul>
+        <li><span>✓</span> Evidence from retrieved guideline chunks only.</li>
+        <li><span>✓</span> Transparent source, page, and chunk identifiers.</li>
+        <li><span>!</span> Not a substitute for clinical diagnosis or emergency care.</li>
+      </ul>
+    </aside>
+  </section>
+ 
+  <!-- ASK FORM -->
+  <section class="query-card">
+    <p class="query-title">Ask a guideline question</p>
+ 
     <form id="askForm" class="ask-form">
-      <label for="questionInput" class="sr-only">السؤال</label>
-      <textarea id="questionInput" rows="2" placeholder="مثال: هل ينصح بعمل أشعة تصويرية روتينية لألم أسفل الظهر؟" required></textarea>
+      <label for="questionInput" class="sr-only">Question</label>
+      <textarea id="questionInput" rows="2" placeholder="Example: Is routine imaging recommended for low back pain?" required></textarea>
       <button type="submit" class="btn btn-primary btn-ask" id="askBtn">
-        <span>اسأل</span>
+        <span>Ask</span>
       </button>
     </form>
-
-    <div class="example-chips" id="exampleChips" aria-label="أسئلة مقترحة"></div>
+ 
+    <div class="example-chips" id="exampleChips" aria-label="Suggested questions"></div>
   </section>
-
+ 
   <!-- RETRIEVAL PROGRESS -->
   <section class="retrieval-strip" id="retrievalStrip" hidden>
-    <div class="retrieval-label">جارٍ الاسترجاع من NG59…</div>
+    <span class="spinner" aria-hidden="true"></span>
+    <div class="retrieval-label">Retrieving from NG59…</div>
     <div class="retrieval-bars" id="retrievalBars"></div>
   </section>
-
+ 
   <!-- ANSWER -->
   <section class="answer-section" id="answerSection" hidden aria-live="polite">
     <div class="answer-card" id="answerCard">
-      <div class="answer-badges" id="answerBadges"></div>
-      <p class="answer-text" id="answerText"></p>
-
-      <div class="claims-block" id="claimsBlock">
-        <h3 class="block-title">الادعاءات <span class="block-title-sub">(claims)</span></h3>
-        <ul class="claims-list" id="claimsList"></ul>
+      <!--
+        Decorative, state-driven backdrop: shown only when
+        app.js adds the "state-refused" or "state-grounded"
+        class to #answerCard (i.e. the guideline retrieval was
+        not sufficient and the system refused to answer, or the
+        system answered correctly). Purely visual — does
+        not affect any existing structure or ids above/below.
+      -->
+      <div class="spine-decor" aria-hidden="true">
+        <div class="spine-line"></div>
+        <span class="vertebra"></span>
+        <span class="vertebra"></span>
+        <span class="vertebra"></span>
+        <span class="vertebra"></span>
+        <span class="vertebra"></span>
+        <span class="vertebra"></span>
+        <span class="vertebra"></span>
+        <span class="vertebra"></span>
       </div>
 
+      <div class="answer-badges" id="answerBadges"></div>
+      <p class="answer-text" id="answerText"></p>
+ 
+      <div class="claims-block" id="claimsBlock">
+        <h3 class="block-title">Claims <span class="block-title-sub">(claims)</span></h3>
+        <ul class="claims-list" id="claimsList"></ul>
+      </div>
+ 
       <div class="ledger-block" id="ledgerBlock">
-        <h3 class="block-title">سجل الاستشهادات <span class="block-title-sub">(citation ledger)</span></h3>
-        <p class="ledger-hint">دوس على أي بطاقة عشان تشوف نص الدليل الأصلي اللي اتبنت عليه</p>
+        <h3 class="block-title">Citation Ledger <span class="block-title-sub">(citation ledger)</span></h3>
+        <p class="ledger-hint">Click any card to view the original evidence text it was based on</p>
         <div class="citation-grid" id="citationGrid"></div>
       </div>
     </div>
   </section>
-
+ 
   <!-- SOURCE EXCERPT MODAL -->
   <dialog id="sourceDialog">
     <div class="source-dialog-inner">
-      <button class="dialog-close" id="sourceDialogClose" aria-label="إغلاق">✕</button>
+      <button class="dialog-close" id="sourceDialogClose" aria-label="Close">✕</button>
       <div class="source-chunkid" id="sourceChunkId"></div>
       <h3 class="source-section" id="sourceSection"></h3>
       <p class="source-text" id="sourceText"></p>
       <div class="source-meta" id="sourceMeta"></div>
     </div>
   </dialog>
-
-  <!-- BENCHMARK -->
-  <section class="benchmark-section" id="benchmark">
-    <div class="section-heading">
-      <h2>لوحة التقييم</h2>
-      <p class="section-sub">تشغيل حقيقي لأسئلة <code>Day4_Starter_Benchmark.csv</code> ضد نفس منطق الاسترجاع والرفض</p>
-    </div>
-
-    <div class="benchmark-summary" id="benchmarkSummary"></div>
-
-    <div class="table-wrap">
-      <table class="benchmark-table" id="benchmarkTable">
-        <thead>
-          <tr>
-            <th>السؤال</th>
-            <th>الفئة</th>
-            <th>المصدر المتوقع</th>
-            <th>النتيجة</th>
-          </tr>
-        </thead>
-        <tbody id="benchmarkTbody"></tbody>
-      </table>
-    </div>
-    <button class="btn btn-secondary" id="runBenchmarkBtn" type="button">تشغيل التقييم</button>
-  </section>
-
-  <!-- PIPELINE -->
-  <section class="pipeline-section" id="pipeline">
-    <div class="section-heading">
-      <h2>خط الأنابيب</h2>
-      <p class="section-sub">من الملف الأول للـ backend — أربع مراحل بناء متتالية</p>
-    </div>
-    <ol class="pipeline-list">
-      <li class="pipeline-step">
-        <span class="pipeline-day">Day 1</span>
-        <div class="pipeline-body">
-          <h3>الاستخراج والفهرسة</h3>
-          <p>تحميل PDF عبر pdfplumber، تنظيف النص، تقطيع (chunking) بحجم 300 حرف وتداخل 60، بناء embeddings بموديل BAAI/bge-large-en-v1.5، وتخزينها في Chroma للاسترجاع بالـ cosine similarity.</p>
-        </div>
-      </li>
-      <li class="pipeline-step">
-        <span class="pipeline-day">Day 2</span>
-        <div class="pipeline-body">
-          <h3>تقييم الاسترجاع</h3>
-          <p>قياس Precision@3 وPrecision@5 على أسئلة تجريبية، ومقارنة إعدادين للتقطيع (600/120 مقابل 300/60) — الإعداد الأصغر فاز.</p>
-        </div>
-      </li>
-      <li class="pipeline-step">
-        <span class="pipeline-day">Day 3</span>
-        <div class="pipeline-body">
-          <h3>Schema صارم للإجابة</h3>
-          <p>كل claim لازم يتربط بـ chunk_id حقيقي عبر 5Pillars.json، وأي إجابة ناقصة الأدلة الكافية بترفض بدل ما تتولّد.</p>
-        </div>
-      </li>
-      <li class="pipeline-step">
-        <span class="pipeline-day">Day 4</span>
-        <div class="pipeline-body">
-          <h3>المعايرة والفحص النهائي</h3>
-          <p>معايرة عتبة الثقة (answerable مقابل unanswerable)، فحص claims غير المدعومة بهيوريستيك تراكب الكلمات، وتشغيل الـ benchmark كامل.</p>
-        </div>
-      </li>
-    </ol>
-  </section>
-
-  <!-- SCHEMA -->
-  <section class="schema-section" id="schema">
-    <div class="section-heading">
-      <h2>مخطط الإجابة — 5Pillars.json</h2>
-      <p class="section-sub">أي إجابة (غير الرفض) لازم تلتزم بالبنية دي قبل ما تتعرض</p>
-    </div>
-    <div class="schema-grid">
-      <div class="schema-field">
-        <span class="schema-key">answer</span>
-        <span class="schema-type">string</span>
-        <p>الإجابة النهائية للسؤال.</p>
-      </div>
-      <div class="schema-field">
-        <span class="schema-key">claims[]</span>
-        <span class="schema-type">text · supported_by[]</span>
-        <p>كل ادعاء لازم يتربط بمعرّف chunk حقيقي بصيغة <code>doc-ng59-ch-####</code>.</p>
-      </div>
-      <div class="schema-field">
-        <span class="schema-key">citations[]</span>
-        <span class="schema-type">chunk_id · document · section · page</span>
-        <p>مصدر كل جزء من الدليل تم الاعتماد عليه.</p>
-      </div>
-      <div class="schema-field">
-        <span class="schema-key">grounded</span>
-        <span class="schema-type">boolean</span>
-        <p>هل الإجابة مدعومة بالكامل بالدليل المسترجع؟</p>
-      </div>
-      <div class="schema-field">
-        <span class="schema-key">confidence</span>
-        <span class="schema-type">high · medium · low</span>
-        <p>مبني على قرب أفضل تطابق استرجاع من السؤال.</p>
-      </div>
-    </div>
-  </section>
-
+ 
 </main>
-
+ 
 <footer class="site-footer">
-  <p>مصدر البيانات: NICE Guideline NG59 — Low back pain and sciatica in over 16s (Published 30 Nov 2016, last updated 29 Jul 2026). هذا التطبيق أداة عرض تقنية وليس بديلًا عن الاستشارة الطبية.</p>
+  <p>Data source: NICE Guideline NG59 — Low back pain and sciatica in over 16s (Published 30 Nov 2016, last updated 29 Jul 2026). This application is a technical demonstration tool and is not a substitute for medical advice.</p>
 </footer>
-
+ 
+</div>
+ 
 <script src="app.js"></script>
 </body>
 </html>
